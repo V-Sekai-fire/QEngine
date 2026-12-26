@@ -111,7 +111,7 @@ quickly: in a run of ten minutes before this version's queue settings it was 170
 time while more prompts wait than replies run, so the replies are written more slowly then (32 instead of 58 tok/s each in that test);
 `--prefill-share-min 0.5` turns that off. With a few conversations at once none of this matters.
 
-Not supported: audio (the sound of a video is ignored), the disk cache (`--disk-cache`), K/V in host RAM, and more than three cards.
+Not supported: audio (the sound of a video is ignored), K/V in host RAM, and more than three cards.
 
 ## Context and memory
 
@@ -121,6 +121,9 @@ lowers it at the start and logs a warning.
 
 If a card has too little free memory for everything, the start does without the assistant first, and then with smaller buffers for
 prompts. The log says so.
+
+**Conversations on disk** (`--disk-cache DIR`, off by default) survive a restart: see [Disk cache](../advanced.md#disk-cache). A file has about 4.4 KB
+per token and 66 MB for each kept point, up to five. The files hold the text of the conversations: keep the directory private.
 
 **Idle conversations** may take up to 35 % of the RAM. `QE_KV_ARCHIVE_GB` sets another limit in GiB. The server gives this memory back when
 the machine runs low.
@@ -188,6 +191,7 @@ The [common settings](../advanced.md#common-settings) apply (`--max-ctx`, `--rea
 | `QE_DEVICES` | every GPU | cards to choose from, e.g. `0` or `0,2`; at most three are used |
 | `QE_MAX_SEQS` (or `GLIMMER_SLOTS`) | `16` | conversations served at once, 1 to 32; more wait in the queue |
 | `QE_KV_ARCHIVE_GB` | 35 % of the RAM | host RAM for idle conversations, in GiB; `0` = none |
+| `--disk-cache DIR`, `--disk-cache-gb` | off, `200` | conversations are also kept in files and survive a restart |
 | `GLIMMER_POOL_GB` | what is free, less 0.6 GB | card memory for the K/V pool, in GB per card. A smaller value leaves room for other programs |
 | `GLIMMER_DRAFTER` | `<model folder>-assistant` | folder of the assistant; `off`: no drafts, about 1.6 GB more for conversations |
 

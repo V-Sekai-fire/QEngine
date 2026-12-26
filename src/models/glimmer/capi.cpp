@@ -16,6 +16,7 @@
 
 using namespace gl;
 #define API extern "C" __attribute__((visibility("default")))
+extern "C" const char* qe_internal_build_id();                 // src/common/build_id.cpp (generated at build time)
 
 namespace {
 struct Handle {
@@ -121,6 +122,9 @@ API void* qe_create(const char* model_dir, const char* devices, int max_t, const
         h->s->context = h->max_context;
         if (max_t > h->max_context) fprintf(stderr, "[glimmer] context %d instead of %d: what the K/V pool holds\n", h->max_context, max_t);
         fprintf(stderr, "[glimmer] %d slots, host memory for idle conversations up to %.0f GB\n", c.slots, host / 1e9);
+        Sessions::DkFrom from{qe_internal_build_id(), c.model, c.drafter.empty() ? c.model + "-assistant" : c.drafter, {}};
+        if (env_set("GLIMMER_DISK_CACHE")) for (const auto& v : h->vectors) from.vectors.push_back({v.name, kvd::hash_bytes(v.w.data(), v.w.size() * sizeof(float))});
+        h->s->dk_init(from);
         return h.release();
     });
 }
@@ -171,6 +175,7 @@ API int qe_logit_bias(void* p, int i, const int* ids, const float* vals, int n) 
 // ---- prompts
 static int start(Handle* h, const int* ids, int n, int hint, int job) {
     if (n >= h->max_context) return -3;
+    if (h->s->dk_prepare(ids, n, h->steer())) return -5;      // a conversation being read back from disk: nothing changed here, the server tries again
     if (!h->concurrent && h->current >= 0 && h->s->running(h->current)) h->s->release(h->current);
     const int i = h->s->begin(ids, n, hint, h->steer(), h->smp, job);
     if (i < 0) return -1;
@@ -348,15 +353,18 @@ API int qe_probe_cached(void* p, const int* ids, int n) { return n > 0 ? H(p)->s
 API void qe_set_prio(void* p, int i, int prio) { if (i >= 0 && i < H(p)->slots) H(p)->prio[i] = prio; }
 API int qe_num_pinned(void* p) { int n = 0; for (const auto& c : H(p)->s->all()) n += (int)c->kept.size(); return n; }
 API int qe_archive_more(void* p, long long budget) { return guard("archive", 1, [&] { return H(p)->s->save_some((int)std::max<long long>(1, budget / (Engine::PAGE_UNITS * (long long)Engine::UNIT_B))) ? 0 : 1; }); }
-API void qe_persist(void* p) { guard("persist", [&] { while (H(p)->s->save_some(64)) {} }); }
+// host copies of the idle conversations; with the disk cache their files are queued, without waiting for the disk: qe_disk_flush waits (shutdown)
+API void qe_persist(void* p) { guard("persist", [&] { while (H(p)->s->save_some(64)) {} H(p)->s->dk_persist(); }); }
+API int qe_disk_flush(void* p, double seconds) { return static_cast<Handle*>(p)->s->dk_wait(seconds) ? 1 : 0; }   // any thread
 API int qe_num_archives(void* p) { int n = 0; for (const auto& c : H(p)->s->all()) n += c->slot < 0; return n; }
-API int qe_num_disk_archives(void*) { return 0; }
+API int qe_num_disk_archives(void* p) { return static_cast<Handle*>(p)->s->dk_files(); }
 API void qe_mem_guard(void* p) {                              // about once per second: the copies give host memory back when the system runs short, the pool gives card memory; both grow again later
     guard("host memory", [&] {
         Handle* h = H(p);
         const size_t room = qe_hostmem::headroom(true), short_by = qe_hostmem::deficit(true);
         h->s->squeeze(std::min(h->host_wish, h->s->host_used() + room), short_by);
         h->s->share_memory();
+        h->s->dk_reap();
     });
 }
 API void qe_slot_info(void* p, int i, long long* o) {         // {offset, capacity, cached tokens, active, last use, prio}
@@ -365,6 +373,7 @@ API void qe_slot_info(void* p, int i, long long* o) {         // {offset, capaci
 }
 API void qe_archive_info(void* p, double* o) {                // {ram n, ram bytes, disk n, disk bytes, pinned bytes, pinned used}
     std::fill(o, o + 6, 0.);
+    o[2] = H(p)->s->dk_files(), o[3] = H(p)->s->dk_bytes();
     o[0] = qe_num_archives(p), o[1] = o[4] = o[5] = (double)H(p)->s->host_used();
 }
 API void qe_pool_counters(void* p, long long* o) { std::copy(H(p)->s->counters, H(p)->s->counters + 3, o); }

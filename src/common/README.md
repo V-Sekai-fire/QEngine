@@ -25,6 +25,7 @@ common:").
 | `memory_own.h` | device memory that only its own card maps, access for single peers on demand | `vmm_own_unit` |
 | `vram_reserve.h` | VRAM kept free per card: `QE_RESERVE_GB` list, more on a card that drives a display (NVML) (Mistral 5) | |
 | `smem_limit.h` | a kernel's shared-memory limit per card, only ever raised (several workers on a card) | `smem_limit_unit` |
+| `kv_disk.h` | disk cache: file format, checksums, background writer (Flash-Next, Qwen4, Muse Glimmer 1.5) | `kv_disk_unit`, `glimmer_disk_unit` |
 | `kv_order.h`, `kv_slots.h` | KV pool sequence orders (pause / resume); dynamic conversation slots | `pool_order_unit`, `slot_policy_unit` |
 | `img_table.h`, `img_place.h`, `kernels/img_rows.cuh` | image rows of multimodal prompts: the mapped host table, where a prompt's rows go (first gap, host only) and its device ids; `emb_row` (a piece included inside the engine's namespace) (Flash-Next / Qwen4, Mistral 5) | |
 | `drafter_lookup.h` | lookup drafts, host side: scan window and corpus ring, back-off, batch row budget (Flash-Next, Qwen4; back-off: Mistral 5) | `lk_budget_unit`, `ring_fuzz_unit` |

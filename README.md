@@ -230,7 +230,7 @@ The most common settings:
 | **Multiple GPUs** | | |
 | Transfer path between cards | `QE_COMM=p2p`, `ce` (copy engine) or `host` | chosen at startup |
 
-`QE_KV_BITS` and the disk cache apply to the Qwen models only, `QE_COMM` and the display reserve to the Qwen models and
+`QE_KV_BITS` applies to the Qwen models only, the disk cache to these and Muse Glimmer 1.5, `QE_COMM` and the display reserve to the Qwen models and
 Mistral 5 Nano, `--vision 1` to these and DeepSeek-V4.1-Flash. On Muse Glimmer 1.5, `GLIMMER_POOL_GB` limits the card memory for conversations. A setting
 the loaded model does not support is reported in the log and ignored. If `QE_MAX_SEQS` is too high for the model or
 the card, the server uses a number that fits and logs a warning. The `[server] ready` line shows the context and the
@@ -322,7 +322,7 @@ long documents with these models, start a separate server. See
 
 ### Keep conversations across restarts
 
-Idle conversations are kept in RAM and are lost when the server stops. The Qwen models can also store them on disk.
+Idle conversations are kept in RAM and are lost when the server stops. The Qwen models and Muse Glimmer 1.5 can also store them on disk.
 With Docker, add `-v "$PWD/kv-cache:/kv-cache"` before the image name and `--disk-cache /kv-cache` at the end. From
 source, add `--disk-cache DIR`. The cache uses up to 200 GB; `--disk-cache-gb` sets another limit. See [Disk
 cache](docs/advanced.md#disk-cache).

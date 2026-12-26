@@ -484,11 +484,11 @@ FLAGS = {
     "fill_passes": Knob(cap="multi", when=lambda v, a: bool(v), note="no shared prefill batches on this engine"),
     "bg_archive": Knob(cap="archive", note="the engine has no background archive call"),
     "pause_wait": Knob(cap="pause", note="the engine cannot pause decoding sequences; a request that does not fit waits"),
-    "disk_cache": Knob(QWEN, note="no disk cache: conversations live in VRAM and host RAM only",
+    "disk_cache": Knob(QWEN | {GL}, note="no disk cache: conversations live in VRAM and host RAM only",
                        when=lambda v, a: bool(v)),
-    "disk_cache_gb": Knob(QWEN, note="no disk cache"),
-    "persist_idle": Knob(QWEN, note="no disk cache"),
-    "disk_eager": Knob(QWEN, note="no disk cache", when=lambda v, a: bool(v)),
+    "disk_cache_gb": Knob(QWEN | {GL}, note="no disk cache"),
+    "persist_idle": Knob(QWEN | {GL}, note="no disk cache"),
+    "disk_eager": Knob(QWEN | {GL}, note="no disk cache", when=lambda v, a: bool(v)),
     "presence_penalty": Knob(cap="penalty", note="the sampler has no presence / frequency penalty",
                              when=lambda v, a: bool(v)),
     "frequency_penalty": Knob(cap="penalty", note="the sampler has no presence / frequency penalty",
@@ -511,7 +511,7 @@ FLAGS = {
 ENV_OWNERS = (("QE_DSV4_", DSV4), ("FLASH_", QFN), ("GLM_", GLM), ("GPTOSS_", GPTOSS), ("DSV4_", DSV4), ("INK_", INK), ("GLIMMER_", GL))
 # read by the server itself or by more than one engine (never warned by the prefix rule)
 # (FLASH_FATAL_BT: the fatal-signal handler of src/gpu_diag.h, installed by every engine's C API since issue #83)
-ENV_SERVER = frozenset({"FLASH_PAR_FALLBACK", "FLASH_DISK_CACHE", "FLASH_DISK_CACHE_GB", "QE_DSV4_LEGACY", "FLASH_FATAL_BT"})
+ENV_SERVER = frozenset({"FLASH_PAR_FALLBACK", "FLASH_DISK_CACHE", "FLASH_DISK_CACHE_GB", "GLIMMER_DISK_CACHE", "GLIMMER_DISK_CACHE_GB", "QE_DSV4_LEGACY", "FLASH_FATAL_BT"})
 
 _SEATS = "QE_MAX_SEQS sets the conversations at once on every model"
 _KVF = "K/V format: Qwen3.8-27B, Flash-Next and Qwen4-35B-A3B QE_KV_BITS, gpt-oss GPTOSS_KV (Inkling: BF16, fixed)"
@@ -547,7 +547,7 @@ ENV = {
     "QE_P2P": Knob({Q27, QFN, GLM, M5, GL}),
     "QE_STEER": Knob(QWEN | {DSV4, GLM, INK, M5, GL}, note="activation steering is for Qwen3.8-27B, Flash-Next, DeepSeek-V4.1-Flash, GLM-5.3-Flash, Inkling-2-Mini, Mistral 5 Nano and Muse-Glimmer-1.5"),
     "QE_STEER_DIR": Knob(QWEN | {DSV4, GLM, INK, M5, GL}), "QE_STEER_DEFAULT": Knob(QWEN | {DSV4, GLM, INK, M5, GL}),
-    "QE_DISK_CACHE": Knob(QWEN, note="no disk cache on this engine"),
+    "QE_DISK_CACHE": Knob(QWEN | {GL}, note="no disk cache on this engine"),
     "QE_READ_AHEAD": Knob({M5}, when=lambda v, a: str(v).strip() != "0", note="only Mistral 5 Nano reads the last system prompts and tools again after a start"),
     "QE_SIDE_EFFORT": Knob({M5}, note="the effort of requests that ask for no reasoning is set apart on Mistral 5 Nano only"),
     "QE_GLM_MODEL": Knob({GLM}),

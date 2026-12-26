@@ -779,7 +779,7 @@ def videos():
     engine._TEST_REFUSE[:] = [engine.StartRefused.NO_ROOM]
     r = chat(say("Hi"))
     check("videos", "an idle server without work for the tower: the refusal is final, as before", r[0] == 500, r)
-    # --disk-cache, which this model has not: an idle server with a conversation still looks once a second (it waited 120 s for a save that never comes)
+    # --disk-cache: an idle server with a conversation still looks once a second while it waits --persist-idle for the save
     c, gen, lines, chat = serve([ANSWER], "-DMOCK_GRAMMAR", "-DMOCK_BAN", "-DMOCK_CUT", "-DMOCK_TOWER", "-DMOCK_VIDEO", args=("--disk-cache", os.path.join(TMP, "disk")))
     chat(say("Hi"))
     time.sleep(0.5)

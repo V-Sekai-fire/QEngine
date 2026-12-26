@@ -509,7 +509,7 @@ def parse_args(argv=None):
     ap.add_argument("--persist-idle", type=float, default=120,
                     help="seconds idle before live conversations are saved to the disk cache")
     ap.add_argument("--disk-eager", action="store_true",
-                    help="with --disk-cache (Qwen3.8-27B / Flash-Next): write each conversation to the disk cache in the "
+                    help="with --disk-cache (Qwen3.8-27B / Flash-Next / Muse Glimmer 1.5): write each conversation to the disk cache in the "
                          "background right after every finished reply (a kill -9 then keeps the last turn), instead of "
                          "only at --persist-idle and at shutdown. Off by default: it writes the whole conversation file "
                          "after every turn (NVMe wear)")
@@ -609,13 +609,20 @@ def parse_args(argv=None):
     os.environ.pop("FLASH_DISK_CACHE", None)
     os.environ.pop("FLASH_DISK_EAGER", None)
     os.environ.pop("QE_DISK_EAGER", None)
-    if args.disk_cache and args.disk_eager and not args.profile.is_flash:  # (27B: engine.cpp disk_eager_)
+    os.environ.pop("GLIMMER_DISK_CACHE", None)
+    os.environ.pop("GLIMMER_DISK_EAGER", None)
+    if args.disk_cache and args.disk_eager and not args.profile.is_flash and not args.profile.is_glimmer:  # (27B: engine.cpp disk_eager_)
         os.environ["QE_DISK_EAGER"] = "1"
     if args.disk_cache and args.profile.is_flash:
         os.environ["FLASH_DISK_CACHE"] = args.disk_cache
         os.environ["FLASH_DISK_CACHE_GB"] = str(args.disk_cache_gb)
         if args.disk_eager:
             os.environ["FLASH_DISK_EAGER"] = "1"
+    if args.disk_cache and args.profile.is_glimmer:
+        os.environ["GLIMMER_DISK_CACHE"] = args.disk_cache
+        os.environ["GLIMMER_DISK_CACHE_GB"] = str(args.disk_cache_gb)
+        if args.disk_eager:
+            os.environ["GLIMMER_DISK_EAGER"] = "1"
     if args.disk_eager and not args.disk_cache:
         print("[settings] --disk-eager has no effect without --disk-cache DIR", flush=True)
     elif args.disk_eager and not args.bg_archive:  # (review L3: the copy after a reply is the idle archiver's)

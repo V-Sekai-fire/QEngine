@@ -56,7 +56,7 @@ Command line: `python3 server/app.py --help`. User settings: `docs/advanced.md`,
 ## Checks before a PR
 
 - No model needed: `tests/test_toolcall_parse.py`, `tests/test_parser_chunks.py`, `tests/test_sched.py`,
-  `tests/test_turn_key.py`, `tests/test_reply_ids.py`, `tests/test_prompt_keep.py`, `tests/test_read_ahead.py`, `tests/test_side_effort.py`, `tests/test_loop_guard.py`, `tests/test_content_markers.py`.
+  `tests/test_turn_key.py`, `tests/test_reply_ids.py`, `tests/test_glimmer_replies.py`, `tests/test_prompt_keep.py`, `tests/test_read_ahead.py`, `tests/test_side_effort.py`, `tests/test_loop_guard.py`, `tests/test_content_markers.py`.
 - Mock engine, no GPU (`QE_MOCK_MODEL=<dir>`: the tokenizer, template and config of a Flash-Next or 27B checkpoint):
   `tests/test_server_mock.py`, `tests/test_think_budget.py`, `tests/test_tool_choice.py`, `tests/test_logit_bias.py`,
   `tests/test_toolcall_truncated.py`.

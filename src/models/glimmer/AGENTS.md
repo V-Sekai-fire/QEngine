@@ -16,6 +16,7 @@
 | `drafter_tree.h` | the drafts of a step's replies as trees, grown on the host |
 | `sample_rule.h`, `kernels/sample.cuh` | which token a row's logits, the seed and the position give |
 | `capi_srv.h`, `capi_srv.cpp` | conversations: reuse, branches, host copies, who gives way; rows of a step |
+| `capi_srv_kv_disk.inc` | the disk cache (`--disk-cache`), after Flash-Next's `capi_kv_disk.inc` |
 | `capi.cpp`, `capi_exit.h` | C API (`server/qe_capi.h`) |
 | `kv_pool.h` | page pool, pages shared |
 | `kv_fronts.cuh`, `kv_copies.h` | three cards: copies of old keys on card 1 |
@@ -37,7 +38,7 @@
 | `vision.cu`, `vision_kernels.cuh`, `vision_video.cuh` | weights, batches, launches; kernels; video |
 | `vision_layout.h`, `vision_resize.h`, `vision_cache.h` | host only: layouts; resize; places of rows |
 
-From common: head, kv, memory, steer, lookup (`lookup_host.h`).
+From common: head, kv, kv_disk, memory, steer, lookup (`lookup_host.h`).
 
 Not used: moe, router, tier, hc.
 
@@ -53,7 +54,7 @@ Not used: moe, router, tier, hc.
 
 ## Checks before a PR
 
-- No GPU: `tools/glimmer/win_check.sh` (MSVC refuses); `tests/glimmer_*_unit.cpp` (pages, order check, choice of cards, conversations); `tests/glimmer_close_unit.py`; `python3 tests/test_glimmer_vision.py` (resize, layouts, cache; with nvcc also `vision.cu` on a CUDA stand-in).
+- No GPU: `tools/glimmer/win_check.sh` (MSVC refuses); `tests/glimmer_*_unit.cpp` (pages, order check, choice of cards, conversations, disk cache); `python3 tests/test_glimmer_replies.py`; `tests/glimmer_close_unit.py`; `python3 tests/test_glimmer_vision.py` (resize, layouts, cache; with nvcc also `vision.cu` on a CUDA stand-in).
 - Benches in `tools/glimmer/`: `go_test.sh`, `pf_test.sh` (products; chunks), `round_test.sh`, `att_test.sh` (attention; `GL_BITS=1`: same bits).
 - Tuning: `glimmer_run --arms "-;kp4=0;pick=128;segs=24"`: settings in turn.
 - Engine: `tests/glimmer_start_test.py`; `glimmer_run --nll` (`tools/glimmer/gl_ref.py`), `--bits`, `--turns`, `--arms "A;B" --twin 2` (real rounds).

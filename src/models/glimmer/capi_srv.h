@@ -13,12 +13,14 @@
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+#include "../../common/kv_disk.h"
 #include "../../common/lookup_host.h"
 #include "drafter_tree.h"
 #include "engine.h"
@@ -82,6 +84,12 @@ struct Conv {
     int64_t line = 0;                                         // the same for all that went on from each other's last prompts
     int turn() const { return std::max(0, prompt - 2); }      // the kept point of the last prompt, in front of the reply's header: a side request puts another turn there
     bool busy = false;                                        // a prompt or a reply is running
+    // ---- the disk cache (capi_srv_kv_disk.inc)
+    long long id = 0;                                         // stays when it comes back from host memory
+    std::string dk_path;                                      // its file
+    uint64_t dk_sig = 0;                                      // what that file holds, or the one being written
+    double dk_ms = -1e18;                                     // when it was queued last
+    bool dk_no = false;                                       // no file of it: the beginning of another one's
 };
 
 struct ImageRun { int pos, n, row; };                          // positions of an image in a prompt; its first row, once it is there
@@ -146,6 +154,15 @@ public:
     bool save_some(int pages);
     void squeeze(size_t limit, size_t bytes);                 // host memory: a new limit, and at least so many bytes back to the system if possible
     double share_memory();                                    // of the cards with other programs, about once a second: bytes given (below 0) or taken again
+    // ---- the disk cache (--disk-cache; capi_srv_kv_disk.inc)
+    struct DkFrom { std::string build, model, drafter; std::vector<std::pair<std::string, uint64_t>> vectors; };   // what files depend on; vectors: name, hash of what each applies
+    void dk_init(const DkFrom& from);                         // at the end of the start
+    int dk_prepare(const int* ids, int n, const SteerRow& steer);   // before begin(): 1: this conversation is being read back, try again
+    void dk_reap();                                           // about once a second: collects what was written and read
+    void dk_persist();                                        // queues a file of every idle conversation
+    bool dk_wait(double seconds) { return !dk || dk->wait(seconds); }   // until the queued files are written; any thread
+    int dk_files() const { return dk_n; }
+    double dk_bytes() const { return (double)dk_b; }
     void forget();                                            // drops every conversation that is not running
     bool room_for(int n) const;                               // a conversation of n positions fits, if idle ones are given up
     int active() const;
@@ -198,6 +215,42 @@ private:
     void collect();                                           // waits for the drafts under way and hands them to their replies
     static void chain(Reply& r);
     static void look(Reply& r);
+    struct DkEnt {
+        std::string path;
+        kvd::Meta m;
+        bool own = false;                                     // false: a valid file of another configuration or a longer context: not loaded, counts in the LRU
+        uint64_t bytes = 0;
+        double last_s = 0;                                    // wall clock, the file's modification time: LRU across restarts
+        double fail_ms = -1e18;                               // a read failed: not tried again for a while
+    };
+    struct DkLoad {
+        std::string path;
+        kvd::Meta m;
+        int L = 0;
+        SteerRow steer;                                       // of the request it was read for
+        bool whole = false;
+        std::vector<std::pair<size_t, Units>> items;          // the first blob's index in m, its memory
+        int fd = -1;
+        std::thread th;
+        std::atomic<bool> done{false};
+        bool ok = false, damaged = false;
+        double t0 = 0;
+        ~DkLoad() { if (th.joinable()) th.join(); }
+    };
+    struct DkPlan { DkEnt* e = nullptr; int L = 0; bool whole = false; };
+    void dk_count();
+    void dk_drop_entry(const std::string& path);
+    void dk_drop(const std::string& path);
+    bool dk_room(uint64_t need);
+    static uint64_t dk_sig(const Conv& c);
+    static bool dk_whole(const Conv& c);
+    void dk_enqueue(Conv& c, bool force, bool eager = false);
+    std::string dk_steer_id(const SteerRow& s) const;
+    DkPlan dk_plan(const int* ids, int n, const SteerRow& steer);
+    bool dk_begin(const DkPlan& pl, const SteerRow& steer);
+    void dk_commit();
+    std::string dk_fingerprint(const DkFrom& from) const;
+    static bool dk_fits(const kvd::Meta& m);
 
     Engine& e_;
     HostUnits host_;
@@ -209,11 +262,25 @@ private:
     std::vector<int> drafting_;                               // slots of the drafts under way, in their order
     std::vector<std::vector<int>> mapped_;                    // ids of this step's runs with images: rows in place of contents
     int64_t clock_ = 0;
+    long long ids_ = 0;                                       // Conv::id
     long made_ = 0;                                           // Engine::images_made when it last grew
     double made_at_ = 0;                                      // and when that was
     long long copies_ = 0;                                    // host copies launched since the last wait
     const Conv* source_ = nullptr;                            // the conversation a new one branches off from: neither it nor its copies are given up
     Rates rate_;                                              // what the rounds so far were expected to bring (grow_together), by the number of replies
+    // behind host_: what the writer and a read still hold lies there
+    struct DkLock { int fd = -1; ~DkLock() { if (fd >= 0) close(fd); } } dk_lock;
+    std::string dk_dir, dk_fp;
+    std::vector<std::pair<std::string, uint64_t>> dk_vectors;
+    std::list<DkEnt> dk_idx;
+    uint64_t dk_budget = 0, dk_reserve = 0, dk_used = 0, dk_inflight = 0;   // dk_used: files + what queued writes will take
+    int dk_min = 2048;
+    bool dk_eager = false;                                    // [disk-eager] GLIMMER_DISK_EAGER=1 (server --disk-eager): a file after every reply
+    double dk_min_ms = 60000, dk_load_ms = 30000, dk_retry_at = 0, dk_backoff = 60000, dk_room_log = -1e18;
+    std::atomic<int> dk_n{0};
+    std::atomic<long long> dk_b{0};
+    std::unique_ptr<DkLoad> dk_load;
+    std::unique_ptr<kvd::Writer> dk;
     Learned learned_;                                         // the price of a step by rows, from the steps that ran
 public:
     const Learned& learned() const { return learned_; }

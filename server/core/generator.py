@@ -2,6 +2,7 @@
 prefix reuse, admission, decode loop, hang monitor). Requests become Jobs (core/job.py)."""
 import array
 import asyncio
+import base64
 import collections
 import contextlib
 import faulthandler
@@ -410,6 +411,7 @@ class Generator:
             print(line, flush=True)
         if not has_disk_cache(prof.family):
             args.disk_cache = ""  # (the start has said so: an idle server would wait --persist-idle, 120 s, for a save that saves nothing and not look at the cards' memory meanwhile)
+        self.load_replies()
         self.param_notes = ParamNotes(prof.family, self.caps)
         self.engine_bias = getattr(self.engine, "bias_mode", "")
         self.bias_vocab = int(self.engine.vocab() or prof.vocab_size or 0)  # [logit-bias] ids of a request's map are below it
@@ -1035,6 +1037,48 @@ class Generator:
                           f"assistant turn(s) with reasoning only{f' (was {prev})' if prev else ''}; left out of "
                           f"the prompt (HF #50, --drop-empty-turns 0 keeps them)", flush=True)
         return messages
+
+    def replies_file(self):
+        """Where the tokens of the replies are kept beside the disk cache's conversations; None: no disk cache, or a format that finds its replies by text"""
+        d = getattr(self.args, "disk_cache", "")
+        return os.path.join(d, "replies.json") if d and getattr(self, "seg_cut", None) else None
+
+    def save_replies(self):
+        """The model may write a word in other pieces than the tokenizer: without its own tokens a conversation that comes back after a
+        restart differs from its file at the first such word, and is computed again from there. Never fails the caller."""
+        path = self.replies_file()
+        if not path:
+            return
+        try:
+            with self.seg_lock:
+                rows = [[at.hex(), [base64.b64encode(r.ids.tobytes()).decode() for r in made]] for at, made in self.replies.items()]
+            tmp = path + ".part"
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+                json.dump({"version": 1, "replies": rows}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except Exception as ex:  # (never print what it was about)
+            print(f"disk cache: the replies' tokens were not saved ({type(ex).__name__})", flush=True)
+
+    def load_replies(self):
+        path = self.replies_file()
+        if not path or not os.path.exists(path):
+            return
+        try:
+            with open(path) as f:
+                d = json.load(f)
+            if d.get("version") != 1:
+                return
+            got = collections.OrderedDict()
+            for at, made in d["replies"]:
+                got[bytes.fromhex(at)] = [Reply(array.array("i", base64.b64decode(b))) for b in made]
+            with self.seg_lock:
+                self.replies = got
+                self.gen_turn_tokens = sum(len(r.ids) for made in got.values() for r in made)
+            print(f"disk cache: tokens of {sum(map(len, got.values()))} replies read back", flush=True)
+        except Exception as ex:
+            print(f"disk cache: the replies' tokens cannot be read ({type(ex).__name__}), going on without them", flush=True)
 
     def own_ids(self, seg, nxt, made, tools):
         """The tokens of the one of `made` (Replies to one and the same prompt) that the client sent back as seg; None: it sent
@@ -1717,7 +1761,10 @@ class Generator:
                                 try:
                                     # (only the host-memory part, review M2: no idle reclaim / VRAM tick before the persist)
                                     mp = getattr(e, "mem_pressure", None)
-                                    if mp is not None:
+                                    if getattr(self.profile, "is_glimmer", False):  # (its guard also gives card memory to other programs, and the tower's back: as in the idle wait below)
+                                        self.tower_look()
+                                        e.mem_guard()
+                                    elif mp is not None:
                                         mp()
                                 except Exception:
                                     pass
@@ -1759,6 +1806,7 @@ class Generator:
                               max(HANG_S, HANG_PERSIST_S) if fn == e.persist else None)
                     fn()
                     if fn == e.persist:
+                        self.save_replies()
                         print(f"persisted slots to the disk cache in {time.time() - t0:.1f}s "
                               f"({e.num_disk_archives()} archives on disk)", flush=True)
                 finally:
@@ -2211,7 +2259,7 @@ def bg_rearm_after_reply(profile, env, args=None):
     copies the conversation after each reply and its file is written right away (the 27B writes a file whenever an
     archive is complete; Flash-Next FLASH_DISK_EAGER, set by the server)."""
     if (args is not None and getattr(args, "disk_eager", False) and getattr(args, "disk_cache", "")
-            and getattr(profile, "family", None) in ("qwen38-27b", "qwen38-flash-next")):  # (model_profile Q27 / QFN)
+            and getattr(profile, "family", None) in ("qwen38-27b", "qwen38-flash-next", "glimmer")):  # (model_profile Q27 / QFN / GL)
         return True
     if getattr(profile, "is_inkling", False):
         key = "INK_BG_REARM"

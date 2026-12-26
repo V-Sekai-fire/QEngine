@@ -1,8 +1,15 @@
 #include "capi_srv.h"
+#include <dirent.h>
+#include <limits.h>
+#include <sys/file.h>
+#include <sys/statvfs.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
+#include <sstream>
 #include <stdexcept>
+#include "../../common/env.h"
 #include "attention_plan.h"
 #include "config.h"
 #include "drafter_tree.h"
@@ -18,6 +25,7 @@ static int newest(const std::vector<int>& ids, int n) {
     for (int i = n - 1; i >= 0; i--) if (ids[i] == END_OF_TURN && ++ends == 2) return i + 1;
     return 0;
 }
+static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 static int whole_tiles(int n) { return (n + 63) / 64 * 64; }
 
 HostUnits::HostUnits(Engine& e, size_t bytes, bool ahead) : e_(e), limit_(bytes / Engine::UNIT_AT) {
@@ -119,11 +127,12 @@ void Sessions::give_up(Conv& c) {
     if (c.slot < 0) return;
     if (!c.kept.empty()) keep_head(c);
     wait_copies();
+    dk_enqueue(c, false);
     e_.truncate(c.slot, 0);
     slots_[c.slot] = nullptr, c.slot = -1, c.low = c.high = c.held = 0, counters[2]++;
 }
 void Sessions::drop(Conv* c) {
-    c->mark = false, give_up(*c);
+    c->mark = false, c->dk_no = true, give_up(*c);
     wait_copies();
     convs_.erase(std::find_if(convs_.begin(), convs_.end(), [&](const auto& p) { return p.get() == c; }));
 }
@@ -170,7 +179,10 @@ Units Sessions::host_take(int units, const Conv* except, Host how) {
     while (!host_.take(units, out, how == EVICT)) {
         if (how != EVICT) return nullptr;
         Conv* v = nullptr;                                    // a host copy whose conversation is not running
-        for (const auto& p : convs_) if (!p->busy && p.get() != except && p.get() != source_ && (!p->kept.empty() || !p->pages.empty()) && (!v || sooner(*p, *v))) v = p.get();
+        std::vector<const void*> held;                        // by the disk writer: giving those up frees nothing yet
+        if (dk) dk->held(held);
+        const auto writes = [&](const Conv& c) { return !held.empty() && !c.kept.empty() && std::find(held.begin(), held.end(), c.kept.back().b.get()) != held.end(); };
+        for (const auto& p : convs_) if (!p->busy && !writes(*p) && p.get() != except && p.get() != source_ && (!p->kept.empty() || !p->pages.empty()) && (!v || sooner(*p, *v))) v = p.get();
         if (!v) return nullptr;
         wait_copies();
         if (v->slot < 0) drop(v); else unsave(*v);
@@ -222,6 +234,7 @@ bool Sessions::save_some(int pages) {
         int made = save_pages(c, pages, SPARE_ONLY);
         if (made < pages && (c.kept.empty() || c.kept.back().pos < c.done)) { const size_t had = copies_; keep(c, c.done, SPARE_ONLY), made += copies_ > (long long)had; }
         if (made) return true;
+        if (dk && dk_eager) dk_enqueue(c, false, true);       // [disk-eager] its copy is whole now: the file goes to the writer
     }
     return false;
 }
@@ -276,11 +289,15 @@ bool Sessions::branch(const Match& m, Conv& c) {
     c.done = c.high = m.pos, c.low = std::max(0, m.pos - WIN), c.held = (m.pos + PAGE - 1) / PAGE;
     if (from.slot < 0 && !from.busy && m.pos >= from.done) {  // the same conversation, back on the card: its host copies go with it
         c.pages = std::move(from.pages), c.kept = std::move(from.kept), c.line = from.line;
+        c.id = from.id, c.dk_path = std::move(from.dk_path), c.dk_ms = from.dk_ms, from.id = 0, from.dk_path.clear();
         from.pages.clear(), from.kept.clear();
         drop(&from);
         return true;
     }
-    if (m.pos >= from.turn()) from.left |= !from.busy, c.line = from.line;
+    if (m.pos >= from.turn()) {
+        from.left |= !from.busy, c.line = from.line;
+        if (from.left) c.dk_path = std::move(from.dk_path), from.dk_path.clear();   // this one's file takes its place
+    }
     for (const auto& p : from.pages) if ((p.first + 1) * PAGE <= m.pos && p.second.n == PAGE) c.pages[p.first] = p.second;
     // windows only up to where both have the same tokens: another system message of the same length ends at the same position with other K/V
     for (const Kept& k : from.kept) if (k.pos <= m.pos && (k.pos == m.pos || k.pos == c.system || k.pos == c.head)) c.kept.push_back(k);
@@ -346,7 +363,7 @@ int Sessions::begin(const int* ids, int n, int system_end, const SteerRow& steer
     } else {
         convs_.push_back(std::make_unique<Conv>());
         c = convs_.back().get();
-        c->slot = slot, c->steer = steer, c->born = c->line = ++clock_, slots_[slot] = c, counters[0]++;
+        c->id = ++ids_, c->slot = slot, c->steer = steer, c->born = c->line = ++clock_, slots_[slot] = c, counters[0]++;
         c->ids.assign(ids, ids + n), c->system = system_end > 0 && system_end < n ? system_end : 0, c->head = newest(c->ids, n);
         if (m.c && !branch(m, *c)) m.pos = 0;
     }
@@ -384,7 +401,6 @@ void Sessions::cut(Conv& c, int at) {
 }
 
 int Sessions::prefill_pos(int slot) const { return replies_.at(slot) ? replies_[slot]->c->done : -1; }
-static double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 bool Sessions::image_rows(Reply& r, int& k) {
     if (!r.job || r.ready || k <= 0) return true;
     int next = -1;                                            // the first position that needs an image
@@ -790,5 +806,7 @@ bool Sessions::room_for(int n) const {
     }
     return slot && have >= needs(nullptr, n) + promised(nullptr);
 }
+
+#include "capi_srv_kv_disk.inc"
 
 }  // namespace gl

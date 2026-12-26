@@ -8,6 +8,11 @@ NVCC="nvcc"; [ -f ../../../cmake/nvcc_repro.sh ] && NVCC="sh ../../../cmake/nvcc
 if [ -z "${ARCHS:-}" ]; then ARCHS="$( (nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null || true) | tr -d ' .' | grep -E '^[0-9]+$' || true)"; ARCHS="86 $ARCHS"; fi
 AR=""; for a in $(echo "$ARCHS" | tr ';,' '  ' | tr -s ' \n' '\n' | sort -nu); do AR="$AR -gencode arch=compute_$a,code=[sm_$a,compute_$a]"; done
 $CXX -O2 -std=c++20 -fPIC -c ../../common/load_safetensors.cpp -o "$OUT/gl_safetensors.o" &
+# the build id (disk cache files serve only the build that wrote them): QE_GIT_HASH, else the git hash, as CMakeLists.txt makes it
+ID=${QE_GIT_HASH:-}; [ "$ID" = unknown ] && ID=""
+if [ -z "$ID" ] && [ -e ../../../.git ]; then ID=$(git rev-parse --short=7 HEAD 2>/dev/null || true); [ -n "$ID" ] && [ -n "$(git status --porcelain -uno 2>/dev/null)" ] && ID="$ID-dirty"; fi
+mkdir -p "$OUT/gen"; echo "#define QE_BUILD_ID \"${ID:-unknown}\"" > "$OUT/gen/qe_build_id.h"
+$CXX -O2 -std=c++20 -fPIC -I"$OUT/gen" -c ../../common/build_id.cpp -o "$OUT/gl_build_id.o" &
 $CXX -O2 -std=c++20 -fPIC -c drafter_basis.cpp -o "$OUT/gl_basis.o" &
 $CXX -O2 -std=c++20 -fopenmp -c main.cpp -o "$OUT/gl_main.o" &
 for f in capi_srv capi; do $CXX -O2 -std=c++20 -fPIC -fvisibility=hidden -c $f.cpp -o "$OUT/gl_$f.o" & done
@@ -20,5 +25,5 @@ $NVCC -O3 -std=c++20 -use_fast_math $AR -ccbin $CXX ${ROUND_EXTRA:-} -Xcompiler 
 $NVCC -O3 -std=c++20 -use_fast_math $AR -ccbin $CXX ${EXTRA:-} -Xcompiler -O2,-fPIC -w -c engine.cu -o "$OUT/gl_engine.o"
 wait
 $NVCC $AR -ccbin $CXX "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_vision.o" "$OUT/gl_main.o" "$OUT/gl_capi_srv.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lgomp -lpthread -lcuda -ldl -o "$OUT/glimmer_run"
-$NVCC $AR -ccbin $CXX -shared "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_vision.o" "$OUT/gl_capi_srv.o" "$OUT/gl_capi.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lpthread -lcuda -ldl -o "$OUT/libqglimmer.so"
+$NVCC $AR -ccbin $CXX -shared "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_vision.o" "$OUT/gl_capi_srv.o" "$OUT/gl_capi.o" "$OUT/gl_build_id.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lpthread -lcuda -ldl -o "$OUT/libqglimmer.so"
 echo "built $OUT/glimmer_run, $OUT/libqglimmer.so"

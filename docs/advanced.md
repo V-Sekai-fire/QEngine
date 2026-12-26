@@ -1102,7 +1102,7 @@ graphs keep the room); a fast-growing `budget_evictions` under steady traffic me
 | `QE_HANG_DIAG_S` | `30` | time the watchdog gives its diagnostics (stacks, `nvidia-smi`) before the exit |
 | `QE_HANG_PERSIST_S` | `3600` | watchdog limit while conversations are saved to `--disk-cache` |
 | `QE_HANG_PREFILL_TPS` | `250` | DeepSeek-V4.1-Flash: an engine call that may prefill gets `QE_HANG_S` plus its tokens at this rate before the watchdog acts (a 262K-token prompt: about 20 min) |
-| `QE_DISK_FLUSH_S` | `600` | Flash-Next `--disk-cache`: how long the exit waits for the files in the queue |
+| `QE_DISK_FLUSH_S` | `600` | Flash-Next and Muse Glimmer 1.5 `--disk-cache`: how long the exit waits for the files in the queue |
 | `QE_EXIT_HOOK_S` | `5` | on a fatal engine error, the time the server gets to send the open requests their error |
 | `FLASH_RUN_TIMEOUT_S` | `120` | Flash-Next engine step monitor; off by itself under `ncu`, `nsys`, `compute-sanitizer` or a debugger unless set; `0` = off |
 | `QE_GRAPH_RESERVE_MB` | `128` | 27B: VRAM per card kept for CUDA graphs. When another process takes all free VRAM, the engine uses it instead of stopping; `0` turns it off |
@@ -1206,6 +1206,12 @@ one server per directory (a second one runs without the cache and says so).
 | `FLASH_DISK_MIN_S` | `60` | at most one file per conversation per this many seconds when it leaves VRAM |
 | `FLASH_DISK_LOAD_S` | `30` | how long a prompt waits for its file before it prefills |
 | `FLASH_DISK_RESERVE_GB` | `1` | free room left on the disk |
+
+Muse Glimmer 1.5 follows the same rules. Its own form of these variables: `GLIMMER_DISK_CACHE`, `GLIMMER_DISK_CACHE_GB`, `GLIMMER_DISK_EAGER`,
+`GLIMMER_DISK_MIN_TOKENS`, `GLIMMER_DISK_MIN_S`, `GLIMMER_DISK_LOAD_S`, `GLIMMER_DISK_RESERVE_GB`, with the same defaults. What differs: a file holds the
+pages of the conversation and its kept points (system message, newest message, last prompt, last reply), and serves only the same drafter too. A
+conversation that another one has gone on from gets no file: the later one's holds all but its last reply. Beside the files, `replies.json` keeps the
+tokens the model wrote: the server puts them into later prompts, where the same text could be other tokens.
 
 ### Windows and setups without GPU P2P
 
