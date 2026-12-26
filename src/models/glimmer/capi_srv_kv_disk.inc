@@ -336,6 +336,7 @@ std::string Sessions::dk_fingerprint(const DkFrom& from) const {
         }
     }
     fp << "|g" << e_.cards() << "|draft " << e_.can_draft() << "|" << Engine::PAGE_UNITS << "," << Engine::WIN_UNITS << "," << Engine::UNIT_B;
+    if (e_.lora()) fp << "|lora " << e_.lora();              // other K and V (none: the name as before)
     return fp.str();
 }
 // a file passed its header: are its pieces exactly what this engine would copy? Pages from position 0 on, then windows, whole ones

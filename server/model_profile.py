@@ -484,6 +484,7 @@ FLAGS = {
     "fill_passes": Knob(cap="multi", when=lambda v, a: bool(v), note="no shared prefill batches on this engine"),
     "bg_archive": Knob(cap="archive", note="the engine has no background archive call"),
     "pause_wait": Knob(cap="pause", note="the engine cannot pause decoding sequences; a request that does not fit waits"),
+    "lora": Knob({GL}, when=lambda v, a: bool(v), note="a LoRA beside the weights is for Muse-Glimmer-1.5 only (Qwen4: merge it with qengine-convert --lora)"),
     "disk_cache": Knob(QWEN | {GL}, note="no disk cache: conversations live in VRAM and host RAM only",
                        when=lambda v, a: bool(v)),
     "disk_cache_gb": Knob(QWEN | {GL}, note="no disk cache"),

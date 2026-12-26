@@ -31,6 +31,8 @@
 | `attention.cu`, `kernels/attention.cuh`, `attention_zero.cuh`, `attention_moves.cuh` | raw q / k / v / gate rows to o's input; `_zero`: window, small rounds |
 | `kernels/step_products.cuh`, `prefill_products.cuh`, `prefill_chunk.cuh` | INT4 products of few, of many, of over 112 rows |
 | `step_round.*`, `kernels/step_round.cuh` | the same, one card, 17 to 32 rows |
+| `lora.h`, `lora_load.cpp`, `lora_card.h`, `lora.cu` | a PEFT LoRA beside the weights (`--lora`, `GLIMMER_LORA`), one card: reader, launches. `Engine::Impl::product` finds it by the address of the weights: the products give fp32 sums (`E_RAW`), 256 rows at a time, the LoRA is added, then one rounding. With B = 0 every bit is the one without a LoRA |
+| `lora_lean/` | the source of `kernels/lora_kernels.cuh` and `lora_layout.h`: LeanSlang, with proofs of the sums, addresses and layouts; `gen.sh` writes both (Lean, slangc). Never edit the generated files |
 | `kernels/step_quant.cuh`, `step_rows.cuh` | INT8 rows; one card: by columns |
 | `vision_work.cuh` | the tower between steps, in lent memory |
 | `memory_guard.cuh`, `memory_slab.h` | pool memory for others; host slabs |
@@ -54,7 +56,7 @@ Not used: moe, router, tier, hc.
 
 ## Checks before a PR
 
-- No GPU: `tools/glimmer/win_check.sh` (MSVC refuses); `tests/glimmer_*_unit.cpp` (pages, order check, choice of cards, conversations, disk cache); `python3 tests/test_glimmer_replies.py`; `tests/glimmer_close_unit.py`; `python3 tests/test_glimmer_vision.py` (resize, layouts, cache; with nvcc also `vision.cu` on a CUDA stand-in).
+- No GPU: `tests/glimmer_lora_host.cpp` (LoRA: reader and kernels against fp64); `tools/glimmer/win_check.sh` (MSVC refuses); `tests/glimmer_*_unit.cpp` (pages, order check, choice of cards, conversations, disk cache); `python3 tests/test_glimmer_replies.py`; `tests/glimmer_close_unit.py`; `python3 tests/test_glimmer_vision.py` (resize, layouts, cache; with nvcc also `vision.cu` on a CUDA stand-in).
 - Benches in `tools/glimmer/`: `go_test.sh`, `pf_test.sh` (products; chunks), `round_test.sh`, `att_test.sh` (attention; `GL_BITS=1`: same bits).
 - Tuning: `glimmer_run --arms "-;kp4=0;pick=128;segs=24"`: settings in turn.
 - Engine: `tests/glimmer_start_test.py`; `glimmer_run --nll` (`tools/glimmer/gl_ref.py`), `--bits`, `--turns`, `--arms "A;B" --twin 2` (real rounds).

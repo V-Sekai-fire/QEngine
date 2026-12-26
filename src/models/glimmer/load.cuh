@@ -165,4 +165,28 @@ void Engine::Impl::load(Card& c) {
     fprintf(stderr, "[glimmer] weights on card %d: %.2f GB, drafter %.2f GB\n", c.dev, target / 1e9, (pk.total - target) / 1e9);
 }
 
+// The adapter behind the weights it belongs to. The drafter has none: its drafts are proposals, every token comes from the target's logits
+void Engine::Impl::load_lora(Card& c) {
+    auto lc = std::make_unique<LoraCard>();
+    int ranks = 0, rows = 0;
+    auto put = [&](auto& v) { auto* d = dev_alloc<std::remove_reference_t<decltype(v[0])>>(v.size()); GL_CK(cudaMemcpy(d, v.data(), v.size() * sizeof v[0], cudaMemcpyHostToDevice)); v = {}; return d; };
+    for (int l = 0; l < LAYERS; l++) {
+        const Layer& y = c.layers[l];
+        const Mat* of[LO_MATS] = {&y.qkvg, &y.o, &y.glu, &y.down};
+        for (int i = 0; i < LO_MATS; i++) {
+            LoraMat& m = lora.layers[l][i];
+            const Mat& w = *of[i];
+            if (!m.ranks) continue;
+            if (m.N != w.N || m.K != w.K) throw std::runtime_error("LoRA: another shape than the matrix");
+            const char* at = reinterpret_cast<const char*>(w.w);
+            lc->mats.push_back({at, at + (size_t)(w.N / 16) * (w.K / 64) * 32 * sizeof(*w.w), m.N, m.K, m.ranks, m.half, put(m.a), put(m.b), put(m.offs), put(m.gain)});
+            ranks = std::max(ranks, m.ranks), rows = std::max(rows, m.N);
+        }
+    }
+    std::sort(lc->mats.begin(), lc->mats.end(), [](const LoraDev& a, const LoraDev& b) { return a.w < b.w; });
+    lc->src = dev_alloc<float>((size_t)LORA_ROWS * rows), lc->z = dev_alloc<float>((size_t)LORA_ROWS * ranks);
+    fprintf(stderr, "[glimmer] LoRA %s: %d modules, rank up to %d, %.2f GB beside the weights and %.2f GB to work in\n", cfg.lora.c_str(), lora.modules, lora.most, lora.bytes / 1e9, (double)LORA_ROWS * (rows + ranks) * 4 / 1e9);
+    c.lora = std::move(lc);
+}
+
 }  // namespace gl

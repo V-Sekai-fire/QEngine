@@ -122,6 +122,11 @@ lowers it at the start and logs a warning.
 If a card has too little free memory for everything, the start does without the assistant first, and then with smaller buffers for
 prompts. The log says so.
 
+**LoRA** (`--lora DIR`, off by default): `DIR` holds `adapter_config.json` and `adapter_model.safetensors` as PEFT writes them. The adapter is not merged: its values are a small part
+of a step of the 4-bit weights and rounding would lose them. Every product adds `alpha / r x B (A x)` to its fp32 sums before they are rounded. All modules of attention and MLP, any mix of them, ranks up to 256,
+rsLoRA, `rank_pattern` and `alpha_pattern` work; DoRA, trained bias terms, `modules_to_save`, embeddings, the head and the image tower are refused at the start, with the reason. One adapter for the whole server, one card. Cost of a rank 16 adapter on 416 matrices, one RTX 3090 at 275 W, one run each: a 2,048-token chunk of a prompt 1,036 ms instead of 663 ms, a step of one row 20.2 ms instead of 17.8 ms, of 64 rows 43.1 ms instead of 32.9 ms, and 0.25 GB of card memory.
+The drafter stays as it is: drafts only propose tokens. Files of the disk cache belong to the adapter they were written with.
+
 **Conversations on disk** (`--disk-cache DIR`, off by default) survive a restart: see [Disk cache](../advanced.md#disk-cache). A file has about 4.4 KB
 per token and 66 MB for each kept point, up to five. The files hold the text of the conversations: keep the directory private.
 
@@ -192,6 +197,7 @@ The [common settings](../advanced.md#common-settings) apply (`--max-ctx`, `--rea
 | `QE_MAX_SEQS` (or `GLIMMER_SLOTS`) | `16` | conversations served at once, 1 to 32; more wait in the queue |
 | `QE_KV_ARCHIVE_GB` | 35 % of the RAM | host RAM for idle conversations, in GiB; `0` = none |
 | `--disk-cache DIR`, `--disk-cache-gb` | off, `200` | conversations are also kept in files and survive a restart |
+| `--lora DIR` | off | a PEFT LoRA adapter, computed beside the INT4 weights (one card) |
 | `GLIMMER_POOL_GB` | what is free, less 0.6 GB | card memory for the K/V pool, in GB per card. A smaller value leaves room for other programs |
 | `GLIMMER_DRAFTER` | `<model folder>-assistant` | folder of the assistant; `off`: no drafts, about 1.6 GB more for conversations |
 

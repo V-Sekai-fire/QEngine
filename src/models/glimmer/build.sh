@@ -14,6 +14,7 @@ if [ -z "$ID" ] && [ -e ../../../.git ]; then ID=$(git rev-parse --short=7 HEAD 
 mkdir -p "$OUT/gen"; echo "#define QE_BUILD_ID \"${ID:-unknown}\"" > "$OUT/gen/qe_build_id.h"
 $CXX -O2 -std=c++20 -fPIC -I"$OUT/gen" -c ../../common/build_id.cpp -o "$OUT/gl_build_id.o" &
 $CXX -O2 -std=c++20 -fPIC -c drafter_basis.cpp -o "$OUT/gl_basis.o" &
+$CXX -O2 -std=c++20 -fPIC -c lora_load.cpp -o "$OUT/gl_lora_load.o" &
 $CXX -O2 -std=c++20 -fopenmp -c main.cpp -o "$OUT/gl_main.o" &
 for f in capi_srv capi; do $CXX -O2 -std=c++20 -fPIC -fvisibility=hidden -c $f.cpp -o "$OUT/gl_$f.o" & done
 # the image tower: IEEE arithmetic, its checks look for NaN
@@ -22,8 +23,10 @@ $NVCC -O3 -std=c++20 --expt-relaxed-constexpr $AR -ccbin $CXX -Xcompiler -O3,-ma
 $NVCC -O3 -std=c++20 -use_fast_math $AR -ccbin $CXX ${EXTRA:-} -Xptxas=--register-usage-level=6 -Xcompiler -O2,-fPIC -w -c attention.cu -o "$OUT/gl_attention.o" &
 # the round's products on one card (step_round.cu): a file of its own, so that its kernels can have assembler options of their own (ROUND_EXTRA)
 $NVCC -O3 -std=c++20 -use_fast_math $AR -ccbin $CXX ${ROUND_EXTRA:-} -Xcompiler -O2,-fPIC -w -c step_round.cu -o "$OUT/gl_round.o" &
+# a LoRA beside the weights: the kernels of lora_lean/
+$NVCC -O3 -std=c++20 -use_fast_math $AR -ccbin $CXX -Xcompiler -O2,-fPIC -w -c lora.cu -o "$OUT/gl_lora.o" &
 $NVCC -O3 -std=c++20 -use_fast_math $AR -ccbin $CXX ${EXTRA:-} -Xcompiler -O2,-fPIC -w -c engine.cu -o "$OUT/gl_engine.o"
 wait
-$NVCC $AR -ccbin $CXX "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_vision.o" "$OUT/gl_main.o" "$OUT/gl_capi_srv.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lgomp -lpthread -lcuda -ldl -o "$OUT/glimmer_run"
-$NVCC $AR -ccbin $CXX -shared "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_vision.o" "$OUT/gl_capi_srv.o" "$OUT/gl_capi.o" "$OUT/gl_build_id.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lpthread -lcuda -ldl -o "$OUT/libqglimmer.so"
+$NVCC $AR -ccbin $CXX "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_lora.o" "$OUT/gl_lora_load.o" "$OUT/gl_vision.o" "$OUT/gl_main.o" "$OUT/gl_capi_srv.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lgomp -lpthread -lcuda -ldl -o "$OUT/glimmer_run"
+$NVCC $AR -ccbin $CXX -shared "$OUT/gl_engine.o" "$OUT/gl_attention.o" "$OUT/gl_round.o" "$OUT/gl_lora.o" "$OUT/gl_lora_load.o" "$OUT/gl_vision.o" "$OUT/gl_capi_srv.o" "$OUT/gl_capi.o" "$OUT/gl_build_id.o" "$OUT/gl_safetensors.o" "$OUT/gl_basis.o" -lpthread -lcuda -ldl -o "$OUT/libqglimmer.so"
 echo "built $OUT/glimmer_run, $OUT/libqglimmer.so"

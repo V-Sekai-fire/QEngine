@@ -109,6 +109,15 @@ void Engine::Impl::product(Card& c, const Mat& m, const Act& x, int epi, void* y
     if (!m.N) return;
     maybe_late(c);
     note_product(c, m, x, epi, y, ldy, amax);
+    if (const LoraDev* d = c.lora ? c.lora->of(m.w) : nullptr) {   // the sums in fp32, a slice of the rows at a time, and the LoRA's share before they are rounded
+        const int row0 = (int)((reinterpret_cast<const char*>(m.w) - d->w) / ((size_t)(m.K / 64) * 32 * sizeof(*m.w))) * 16;
+        for (int t = 0; t < x.T; t += LORA_ROWS) {
+            const Act part{x.q + (size_t)t * m.K, x.xs + t, x.ldt, nullptr, x.amax + t, std::min(LORA_ROWS, x.T - t)};
+            run_product<E_RAW>(c, m, part, c.lora->src, m.N, nullptr, now.chunk);
+            lora_add(c.s, *c.lora, *d, part, row0, m.N, epi == E_GLU, static_cast<bf16*>(y) + (size_t)t * ldy, ldy, amax ? amax + t : nullptr);
+        }
+        return;
+    }
     if (!c.several && round_product(c.s, c.dev, c.sms, m, x, epi, y, ldy, amax)) return;   // one card, 17 to 32 rows: step_round.cu (GLIMMER_ROUND)
     if (epi == E_GLU) run_product<E_GLU>(c, m, x, y, ldy, amax, now.chunk);
     else if (epi == E_BF) run_product<E_BF>(c, m, x, y, ldy, amax, now.chunk);

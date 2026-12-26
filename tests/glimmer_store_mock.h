@@ -23,6 +23,7 @@ struct Mock {
     std::function<std::vector<int>(int)> ids_of;              // slot -> tokens of its conversation
     long bad = 0, show = 4;                                   // steps that saw something wrong; how many to print
     bool drafter = true;
+    u64 lora = 0;                                            // hash of a LoRA beside the weights
     std::mt19937 rnd{5};
     long long passes = 0, tables = 0;                         // of the drafter: passes with a block; blocks
     long long dstale = 0, dpos = 0, rows = 0;                 // drafter: positions its drafts look at, of them never computed; rows computed
@@ -271,6 +272,7 @@ void Engine::add_count(int, const int*, int, bool) {}
 const float* Engine::logits(int, int) { static std::vector<float> z(64 * 202048); return z.data(); }
 std::vector<int> Engine::choose(std::vector<SampleRow> rows) { if (rows.size() > p->rowh.size()) throw std::runtime_error("choose"); std::vector<int> o; for (size_t i = 0; i < rows.size(); i++) o.push_back(next_token(p->rowh[i])); return o; }
 bool Engine::can_draft() const { return M.drafter; }
+uint64_t Engine::lora() const { return M.lora; }
 void ctx(Engine::Impl* p, const Block& b) {
     if (!b.rows && b.row < 0) throw std::runtime_error("draft: rows");
     if (b.rows) for (int i = 0; i < b.n; i++) if (b.rows[i] < 0 || b.rows[i] >= (int)p->places.size() || p->places[b.rows[i]].slot != b.slot) throw std::runtime_error("draft: rows of a path");

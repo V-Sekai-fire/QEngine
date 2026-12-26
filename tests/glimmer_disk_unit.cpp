@@ -73,6 +73,9 @@ static void refusals() {
     { Server a; h = a.talk(text(1, 5000), 0, 50); a.end(); }
     const auto next = cat(h, text(2, 50));
     { Server b("other"); b.talk(next, 0, 5); res("a file of another build: not used, not removed", b.reused == 0 && files().size() == 1 && !M.bad); }
+    M.lora = 77;
+    { Server b; b.talk(next, 0, 5); res("a file written without the LoRA: not used, not removed", b.reused == 0 && files().size() == 1 && !M.bad); }
+    M.lora = 0;
     { Server b; Server c; c.talk(next, 0, 5); res("a second server in the directory runs without it", c.reused == 0 && !M.bad); }
     const auto f = files()[0];
     const auto keep = DIR + "/keep";

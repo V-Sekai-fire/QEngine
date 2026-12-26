@@ -287,6 +287,16 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/glimmer_chunk_host.cpp AND CMAKE_CXX
   target_link_libraries(glimmer_chunk_host PRIVATE Threads::Threads)
   add_test(NAME glimmer_chunk_host COMMAND glimmer_chunk_host)
 endif()
+# its LoRA: the reader of adapters and the generated kernels, the same way
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/glimmer_lora_host.cpp AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT WIN32)
+  find_package(Threads REQUIRED)
+  add_executable(glimmer_lora_host tests/glimmer_lora_host.cpp src/common/load_safetensors.cpp)
+  target_include_directories(glimmer_lora_host PRIVATE tests/cuda_host)
+  target_compile_options(glimmer_lora_host PRIVATE -O2 -g -w -fno-pie -mf16c -mfma -ffp-contract=off)
+  target_link_options(glimmer_lora_host PRIVATE -no-pie)
+  target_link_libraries(glimmer_lora_host PRIVATE Threads::Threads)
+  add_test(NAME glimmer_lora_host COMMAND glimmer_lora_host)
+endif()
 # its attention, the same way
 if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/glimmer_att_host.cpp AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT WIN32)
   add_executable(glimmer_att_host tests/glimmer_att_host.cpp)

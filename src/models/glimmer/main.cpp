@@ -1,5 +1,5 @@
 // glimmer_run: the engine on the command line. Tests and measurements; the server uses the library.
-//   glimmer_run --ids FILE [--model DIR] [--tokens N] [--devices 0,1,2] [--ref FILE] MODE        (the work is done in another thread than the start, as in the server)
+//   glimmer_run --ids FILE [--model DIR] [--lora DIR] [--tokens N] [--devices 0,1,2] [--ref FILE] MODE        (the work is done in another thread than the start, as in the server)
 //     --nll              negative log-likelihood of the text, every row's logits, steps of 64 rows; --from N: of the tokens behind N, the ones before it as a prompt;
 //                        a hash of all these logits, to compare numbers of cards at any length
 //     --bits             the logits of the text's last rows from chunks of different sizes: every bit must be equal; --ref: to those in FILE, written by
@@ -118,6 +118,7 @@ int main(int argc, char** argv) try {
         const std::string a = argv[i];
         auto val = [&]() { if (++i >= argc) throw std::runtime_error(a + ": value missing"); return argv[i]; };
         if (a == "--model") c.model = val();
+        else if (a == "--lora") c.lora = val();
         else if (a == "--ids") ids_file = val();
         else if (a == "--device" || a == "--devices") { c.devices.clear(); for (const char* p = val(); *p; p += *p == ',') c.devices.push_back((int)strtol(p, const_cast<char**>(&p), 10)); }
         else if (a == "--ref") ref_file = val();

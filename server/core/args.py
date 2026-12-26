@@ -503,6 +503,9 @@ def parse_args(argv=None):
     ap.add_argument("--disk-cache", default="",
                     help="directory of a persistent prompt cache surviving restarts (default off: "
                          "conversations live in GPU slots and host memory only)")
+    ap.add_argument("--lora", default="",
+                    help="Muse Glimmer 1.5 on one card: directory of a PEFT LoRA adapter (adapter_config.json, adapter_model.safetensors), "
+                         "computed beside the INT4 weights, which stay as they are")
     ap.add_argument("--stats-file", default=STATS_DEFAULT,
                     help="all-time monitoring totals (dashboard)")
     ap.add_argument("--disk-cache-gb", type=float, default=200)
@@ -611,6 +614,8 @@ def parse_args(argv=None):
     os.environ.pop("QE_DISK_EAGER", None)
     os.environ.pop("GLIMMER_DISK_CACHE", None)
     os.environ.pop("GLIMMER_DISK_EAGER", None)
+    if args.lora and args.profile.is_glimmer:
+        os.environ["GLIMMER_LORA"] = args.lora
     if args.disk_cache and args.disk_eager and not args.profile.is_flash and not args.profile.is_glimmer:  # (27B: engine.cpp disk_eager_)
         os.environ["QE_DISK_EAGER"] = "1"
     if args.disk_cache and args.profile.is_flash:

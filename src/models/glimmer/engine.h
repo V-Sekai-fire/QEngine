@@ -12,6 +12,7 @@ namespace gl {
 struct Config {
     std::string model;                                       // directory of the INT4 checkpoint
     std::string drafter;                                     // directory of the drafter; empty: <model>-assistant, "off": none
+    std::string lora;                                        // directory of a PEFT LoRA beside the weights (lora.h); empty: none. One card
     bool raw_embedding = true;                               // the drafter reads token embeddings without the target's norm
     int block = 0;                                           // tests: rows of a drafter's block (8, 12, 16), 0: by the number of conversations
     std::vector<int> devices{0};
@@ -92,6 +93,7 @@ public:
     ~Engine();
     void use() const;                                        // makes the engine's card the calling thread's: at the start of every call from outside
     int cards() const;                                       // it runs on
+    uint64_t lora() const;                                   // its hash, 0: none
     bool alive() const;                                      // false: CUDA has a lasting error, nothing works any more
     // ---- K/V of a slot: global pages (512 positions of both K/V heads) and the window rings (last 4,096 positions). Positions [0, n) of a
     // slot have pages. A slot starts empty

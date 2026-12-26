@@ -30,6 +30,10 @@ Engine::Impl::Impl(const Config& g) : cfg(g) {
 void Engine::Impl::start() {
     ng = (int)cfg.devices.size();
     if (ng < 1 || ng > NG_MAX) throw std::runtime_error("this engine runs on 1 to 3 cards");
+    if (!cfg.lora.empty()) {                                 // before the long load: an adapter that is refused ends the start at once
+        if (ng > 1) throw std::runtime_error("a LoRA works on one card only");   // their launches join products (kernels/step_half.cuh, step_stream.cuh)
+        lora = lora_load(cfg.lora);
+    }
     for (int r = 0; r < ng; r++) {
         Card& k = cards[r];
         k.rank = r, k.dev = cfg.devices[r], k.several = ng > 1;
@@ -64,6 +68,7 @@ void Engine::Impl::start() {
         GL_CK(cudaStreamCreate(&k.s)), GL_CK(cudaStreamCreate(&k.copies));
         GL_CK(cudaEventCreateWithFlags(&k.step_ev, cudaEventDisableTiming)), GL_CK(cudaEventCreateWithFlags(&k.copy_ev, cudaEventDisableTiming));
         load(k);
+        if (lora.hash) load_lora(k);
     });
     for (int r = 0; r < ng; r++) least_sms = std::min(least_sms, cards[r].sms), most_sms = std::max(most_sms, cards[r].sms), cards[r].emb = c.emb;
 #ifdef GL_CLOCKS
@@ -779,6 +784,7 @@ void Engine::add_count(int slot, const int* ids, int n, bool fresh) {
     for (int i = 0; i < n; i++) if (ids[i] >= 0 && ids[i] < VOCAB) GL_CK(cudaMemcpyAsync(s.count + ids[i], s.count_h + ids[i], 2, cudaMemcpyHostToDevice, p->c.s));
 }
 bool Engine::can_draft() const { return p->c.d.on; }
+uint64_t Engine::lora() const { return p->lora.hash; }
 void Engine::context(const std::vector<Block>& b) { std::vector<Block> v = b; for (Block& x : v) x.token = -1; p->draft(v, 0, D_B); }
 void Engine::draft(const std::vector<Block>& b) {
     const int n = (int)std::count_if(b.begin(), b.end(), [](const Block& x) { return x.token >= 0; }), B = p->cfg.block ? p->cfg.block : block_rows(n);

@@ -37,6 +37,7 @@
 #include "exchange_team.h"
 #include "../../common/memory_vmm.h"
 #include "vision.h"
+#include "lora_card.h"
 
 namespace gl {
 
@@ -161,6 +162,7 @@ struct Card {
     std::vector<Layer> layers;
     Mat head{};
     const float* final_norm = nullptr;
+    std::unique_ptr<LoraCard> lora;                           // beside the weights, null: none
     EmbedTable emb{};
     // scratch of a step
     float *h = nullptr, *amax_o = nullptr, *amax_f = nullptr;
@@ -275,6 +277,8 @@ struct Engine::Impl {
 
     void sample(float* z, const float* amax, std::vector<SampleRow>& rows, std::vector<int>& out);
     void load(Card& c);
+    LoraSet lora;                                             // as the start read it, without its values once they are on the card; hash 0: none
+    void load_lora(Card& c);
     void open_links();
     void choose_parts();
     void read_pace();
